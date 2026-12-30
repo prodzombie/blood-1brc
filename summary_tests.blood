@@ -110,7 +110,7 @@ test "replaying partitions preserves exact statistics and counts every record" {
     assert result == summarize(rows)
 }
 
-test "the slower half finishes even when one side only has one long row" {
+test "a long row spanning multiple cuts leaves the other rows intact" {
     let name = std.text.repeat("à", 50)
     let short = std.text.repeat("A;2.0\n", 12)
     let first = "${name};-99.9\n${short}A;-4.5\n"
@@ -118,6 +118,19 @@ test "the slower half finishes even when one side only has one long row" {
     let expected = "{A=-4.5/1.5/2.0, ${name}=-99.9/-99.9/-99.9}"
     assert summarize(first) == expected
     assert summarize(last) == expected
+}
+
+test "each quarter can finish first without skipping or duplicating the remaining rows" {
+    let name = std.text.repeat("ü", 48)
+    let long = "${name};-9.9\n"
+    let short = std.text.repeat("A;0.1\n", 17)
+    assert long.len() == short.len()
+    for i in 0..4 {
+        let rows = "${std.text.repeat(short, i)}$long${std.text.repeat(short, 3 - i)}"
+        let (result, count) = provide { std.tasks.PoolTasks } { replay(rows, 1, 1) }
+        assert count == 52
+        assert result == "{A=0.1/0.1/0.1, $name=-9.9/-9.9/-9.9}"
+    }
 }
 
 test "packed temperatures ignore bytes from the next row" {

@@ -58,12 +58,13 @@ priv fn delimiters(word: u64) -> u64 {
 @overflow(wrap)
 priv fn station_key(rows: [u8], start: u64) -> (u64, u64, u64) {
     if start + 16 <= rows.len() {
-        let v = std.simd.u8x16.load_slice(rows, start)
+        let key = rows[start..start + 16]
+        let v = std.simd.u8x16.load_slice(key, 0)
         let mask = (v == std.simd.u8x16.splat(';')).bitmask()
         if mask != 0 {
             let n = mask.trailing_zeros().to_u64()
-            let first = std.bytes.load_u64_le(rows, start)
-            let second = std.bytes.load_u64_le(rows, start + 8)
+            let first = std.bytes.load_u64_le(key, 0)
+            let second = std.bytes.load_u64_le(key, 8)
             let prefix = if n < 8 { 0u64 } else { first }
             let word = if n < 8 { first } else { second }
             let bits = (n & 7) * 8
@@ -98,17 +99,23 @@ priv fn long_or_final_key(rows: [u8], start: u64) -> (u64, u64, u64) {
     (at - start + offset, hash, tail)
 }
 
+@inline(never)
+@overflow(wrap)
+priv fn final_word(rows: [u8], at: u64) -> u64 {
+    let last = 0u64
+    for offset in 0..(rows.len() - at) {
+        last |= rows[at + offset].to_u64() << (offset * 8)
+    }
+    last
+}
+
 @inline(always)
 @overflow(wrap)
 priv fn temperature(rows: [u8], at: u64) -> (i64, u64) {
     let word = if at + 8 <= rows.len() {
-        std.bytes.load_u64_le(rows, at)
+        std.bytes.load_u64_le(rows[at..at + 8], 0)
     } else {
-        let last = 0u64
-        for offset in 0..(rows.len() - at) {
-            last |= rows[at + offset].to_u64() << (offset * 8)
-        }
-        last
+        final_word(rows, at)
     }
     let dot_bit = std.u64.trailing_zeros(~word & 0x10101000)
     let dot = dot_bit / 8
@@ -126,55 +133,61 @@ priv fn scan(mut data: Block, rows: [u8], begin: u64, end: u64) {
     scan_rows(mut table, mut data.names, rows, begin, end)
 }
 
-@derive(Copy)
-priv struct Reading {
-    len: u64
-    prefix: u64
-    tail: u64
-    value: i64
-    next: u64
+@inline(always)
+@overflow(wrap)
+priv fn update(mut s: Station, value: i64) {
+    s.count += 1
+    s.sum += value
+    s.low = std.num.min(s.low, value)
+    s.high = std.num.max(s.high, value)
+}
+
+@inline(always)
+priv fn record_short_key(mut s: Station, len: u64, prefix: u64, tail: u64, value: i64) -> bool {
+    if len >= 16 || !same_key(s, len, prefix, tail) { return false }
+    update(mut s, value)
+    true
 }
 
 @inline(always)
 @overflow(wrap)
-priv fn decode(rows: [u8], start: u64) -> Reading {
+priv fn scan_one(mut table: [Station], mut names: std.bytes.Bytes, rows: [u8], start: u64) -> u64 {
     let (len, prefix, tail) = station_key(rows, start)
     let at = start + len + 1
     let (value, width) = temperature(rows, at)
-    Reading { len, prefix, tail, value, next: at + width }
-}
-
-@inline(always)
-@overflow(wrap)
-priv fn record(mut table: [Station], mut names: std.bytes.Bytes, rows: [u8], start: u64, r: Reading) {
-    let slot = bucket(r.prefix, r.tail)
-    if r.len >= 16 || !same_key(table[slot], r.len, r.prefix, r.tail) {
-        slot = locate(mut table, mut names, rows, start, r.len, r.prefix, r.tail)
+    if !record_short_key(mut table[bucket(prefix, tail)], len, prefix, tail, value) {
+        let slot = locate(mut table, mut names, rows, start, len, prefix, tail)
+        update(mut table[slot], value)
     }
-    table[slot].count += 1
-    table[slot].sum += r.value
-    table[slot].low = std.num.min(table[slot].low, r.value)
-    table[slot].high = std.num.max(table[slot].high, r.value)
+    at + width
 }
 
 priv fn scan_rows(mut table: [Station], mut names: std.bytes.Bytes, rows: [u8], begin: u64, end: u64) {
-    let middle = boundary(rows, begin + (end - begin) / 2)
-    let left = begin
-    let right = middle
-    while left < middle && right < end {
-        let a = decode(rows, left)
-        let b = decode(rows, right)
-        record(mut table, mut names, rows, left, a)
-        record(mut table, mut names, rows, right, b)
-        left = a.next
-        right = b.next
+    let width = (end - begin) / 4
+    let first = boundary(rows, begin + width)
+    let middle = boundary(rows, begin + width * 2)
+    let last = boundary(rows, begin + width * 3)
+    let a = begin
+    let b = first
+    let c = middle
+    let d = last
+    while a < first && b < middle && c < last && d < end {
+        a = scan_one(mut table, mut names, rows, a)
+        b = scan_one(mut table, mut names, rows, b)
+        c = scan_one(mut table, mut names, rows, c)
+        d = scan_one(mut table, mut names, rows, d)
     }
-    let i = if left < middle { left } else { right }
-    let limit = if left < middle { middle } else { end }
+    finish_lane(mut table, mut names, rows, a, first)
+    finish_lane(mut table, mut names, rows, b, middle)
+    finish_lane(mut table, mut names, rows, c, last)
+    finish_lane(mut table, mut names, rows, d, end)
+}
+
+@inline(never)
+priv fn finish_lane(mut table: [Station], mut names: std.bytes.Bytes, rows: [u8], begin: u64, limit: u64) {
+    let i = begin
     while i < limit {
-        let r = decode(rows, i)
-        record(mut table, mut names, rows, i, r)
-        i = r.next
+        i = scan_one(mut table, mut names, rows, i)
     }
 }
 
