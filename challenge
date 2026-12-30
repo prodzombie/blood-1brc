@@ -46,6 +46,24 @@ samples() {
   done
 }
 
+build_hoyt() {
+  local revision=e9fe448f8b3cce4fa82c3c8af7ae2e901ef04903
+  local archive=data/hoyt-$revision.tar.gz
+  local digest=b662a8d10f10a9c95dc16ad34dd713700c2ca447e1ce40340bd2ddbda3ec209b
+  if [[ ! -s $archive ]]; then
+    curl -fsSL --retry 2 "https://codeload.github.com/benhoyt/go-1brc/tar.gz/$revision" -o "$archive.part"
+    mv "$archive.part" "$archive"
+  fi
+  echo "$digest  $archive" | shasum -a 256 -c -
+  local src=data/hoyt-$revision
+  mkdir -p "$src"
+  tar -xzf "$archive" --strip-components=1 -C "$src"
+  (cd "$src" && GOWORK=off go build -o ../hoyt-r9 .)
+  echo "Ben Hoyt R9  $revision"
+  go version
+  blood version
+}
+
 case ${1:-} in
   generate) generate "${2:-1000000}" ;;
   test)
@@ -57,6 +75,14 @@ case ${1:-} in
     for sample in data/samples/*.txt; do
       verify "${sample%.txt}"
     done
+    ;;
+  hoyt)
+    rounds=${2:-4}
+    [[ $rounds =~ ^[1-9][0-9]*$ ]] || exit 2
+    generate 1000000000
+    build_hoyt
+    blood build --release
+    python3 compare/compare.py 1000000000 "$rounds" hoyt
     ;;
   compare)
     rows=${2:-50000000}
@@ -76,5 +102,5 @@ case ${1:-} in
     verify "data/$rows"
     hyperfine --shell=none --runs 5 "./onebrc data/$rows.txt"
     ;;
-  *) echo "usage: ./challenge {generate [rows]|test|bench [rows]|compare [rows] [rounds]}" >&2; exit 2 ;;
+  *) echo "usage: ./challenge {generate [rows]|test|bench [rows]|compare [rows] [rounds]|hoyt [rounds]}" >&2; exit 2 ;;
 esac
