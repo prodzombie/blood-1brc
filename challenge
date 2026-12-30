@@ -121,6 +121,25 @@ case ${1:-} in
     build_solver "${3:-release}"
     python3 compare/compare.py 1000000000 "$rounds" hoyt
     ;;
+  simd)
+    rows=${2:-50000000}
+    rounds=${3:-6}
+    [[ $rounds =~ ^[1-9][0-9]*$ ]] || exit 2
+    generate "$rows"
+    samples
+    export GOTOOLCHAIN=${SIMD_GO:-go1.28rc1}
+    go version
+    go build -C compare/go -o ../../data/onebrc-word .
+    variants=(simd)
+    if [[ $(go env GOARCH) == arm64 ]]; then
+      variants+=(neon)
+    fi
+    for variant in "${variants[@]}"; do
+      go test -C compare/go -tags "$variant" -v .
+      go build -C compare/go -tags "$variant" -o "../../data/onebrc-$variant" .
+    done
+    python3 compare/compare.py "$rows" "$rounds" "${variants[@]}"
+    ;;
   compare)
     rows=${2:-50000000}
     rounds=${3:-3}
@@ -128,7 +147,7 @@ case ${1:-} in
     generate "$rows"
     samples
     blood build --release
-    go build -o data/onebrc-go compare/onebrc.go
+    go build -C compare/go -o ../../data/onebrc-go .
     "${CXX:-/usr/bin/clang++}" -std=c++20 -O3 -pthread -o data/onebrc-cpp compare/onebrc.cpp
     python3 compare/compare.py "$rows" "$rounds"
     ;;
@@ -139,5 +158,5 @@ case ${1:-} in
     verify "data/$rows"
     hyperfine --shell=none --runs 5 "./onebrc data/$rows.txt"
     ;;
-  *) echo "usage: ./challenge {generate [rows]|test|bench [rows]|compare [rows] [rounds]|warm [rounds] [release|pgo]|memory [rounds] [release|pgo]|hoyt [rounds] [release|pgo]}" >&2; exit 2 ;;
+  *) echo "usage: ./challenge {generate [rows]|test|bench [rows]|compare [rows] [rounds]|simd [rows] [rounds]|warm [rounds] [release|pgo]|memory [rounds] [release|pgo]|hoyt [rounds] [release|pgo]}" >&2; exit 2 ;;
 esac

@@ -17,7 +17,7 @@ type station struct {
 	sum, count, low, high int64
 }
 
-func key(data []byte, start int) (int, uint64) {
+func wordKey(data []byte, start int) (int, uint64) {
 	var hash uint64
 	at := start
 	for at+8 <= len(data) {
@@ -40,11 +40,23 @@ func key(data []byte, start int) (int, uint64) {
 	return end, hash*31 ^ tail
 }
 
+func shortKey(rest []byte, start, n int) (int, uint64) {
+	first := binary.LittleEndian.Uint64(rest)
+	second := binary.LittleEndian.Uint64(rest[8:])
+	prefix, last := uint64(0), first
+	if n >= 8 {
+		prefix, last = first, second
+	}
+	mask := uint64(1)<<(8*(n&7)) - 1
+	return start + n, prefix*31 ^ (last & mask)
+}
+
 func scan(data []byte, lo, hi int) []station {
+	finder := newFinder()
 	table := make([]station, 16384)
 	for i := lo; i < hi; {
 		start := i
-		end, hash := key(data, i)
+		end, hash := finder.key(data, i)
 		name := data[start:end]
 		i = end + 1
 		neg := data[i] == '-'
