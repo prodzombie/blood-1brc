@@ -11,3 +11,4 @@ cmp data/repeat.out data/1000.out
 go run tools/generate.go 3 data/check.out >data/check.txt
 [[ $(< data/check.out) == '{Canberra=11.1/11.1/11.1, Miami=7.7/7.7/7.7, Yakutsk=7.2/7.2/7.2}' ]]
 if ./challenge generate 0; then exit 1; fi
+python3 compare/test_compare.py

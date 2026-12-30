@@ -36,8 +36,8 @@ else:
     if len(samples) != 12:
         raise SystemExit("Run ./challenge test to prepare the official samples")
     for name, program in programs.items():
-        for path in samples:
-            run(program, path)
+        for sample in samples:
+            run(program, sample)
         print(f"{name} passed all {len(samples)} samples", flush=True)
 
 times = {name: [] for name in programs}
