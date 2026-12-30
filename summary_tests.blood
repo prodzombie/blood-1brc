@@ -54,6 +54,44 @@ test "multiple reads per task split UTF-8 names, numbers and line endings" {
     }
 }
 
+test "every valid temperature including the shortest unpadded final value" {
+    for n in 0..1999 {
+        let expected = n.to_i64() - 999
+        let text = "${decimal(expected)}\n"
+        let (actual, width) = temperature(text, 0)
+        assert actual == expected
+        assert width == text.len()
+    }
+}
+
+test "station keys distinguish shared prefixes and suffixes" {
+    let rows = "abcdefgh1;1.0\nabcdefgh2;2.0\nabcdefgZ1;3.0\nabcdefgh;4.0\n"
+    assert summarize(rows) == "{abcdefgZ1=3.0/3.0/3.0, abcdefgh=4.0/4.0/4.0, abcdefgh1=1.0/1.0/1.0, abcdefgh2=2.0/2.0/2.0}"
+}
+
+test "the same packed station key is produced at the tail and in the middle" {
+    for n in 1..16 {
+        let name = std.text.repeat("X", n)
+        let (len, prefix, tail) = station_key("$name;1.0\n", 0)
+        let (n2, p2, t2) = station_key("$name;1.0\nABCDEFGHIJ;0.0\n", 0)
+        assert len == n2 && prefix == p2 && tail == t2
+    }
+}
+
+test "the final single-digit temperature may end at EOF" {
+    assert summarize("A;2.0\nA;1.0") == "{A=1.0/1.5/2.0}"
+}
+
+test "long names with equal hashes still compare all their bytes" {
+    let a = "AaaaaaaaCaaaaaaa"
+    let b = "Baaaaaaabaaaaaaa"
+    let rows = "$a;1.0\n$b;2.0\n"
+    let (_, p1, t1) = station_key(rows, 0)
+    let (_, p2, t2) = station_key(rows, 21)
+    assert p1 == p2 && t1 == t2
+    assert summarize(rows) == "{$a=1.0/1.0/1.0, $b=2.0/2.0/2.0}"
+}
+
 test "parallel splits inside names, numbers and line endings keep every record once" {
     let rows = std.text.repeat("A;2.0\nB;-3.1\nReykjavík;0.1\nA;1.0\n", 17)
     let input = "${rows}Reykjavík;9.1\nB;9.5\n"

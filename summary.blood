@@ -4,6 +4,8 @@ priv const SLOTS: u64 = 16384
 
 @derive(Copy)
 priv struct Station {
+    prefix: u64 = 0
+    tail: u64 = 0
     start: u64 = 0
     len: u64 = 0
     sum: i64 = 0
@@ -18,34 +20,62 @@ priv struct Block {
 }
 
 @inline
-priv fn locate(mut data: Block, rows: [u8], start: u64, len: u64, hash: u64) -> u64 {
+priv fn locate(mut data: Block, rows: [u8], start: u64, len: u64, prefix: u64, tail: u64) -> u64 {
+    let hash = prefix.wrapping_mul(31) ^ tail
     let slot = hash.wrapping_mul(0x9e3779b97f4a7c15) >> 50
     while data.table[slot].count != 0 {
         let other = data.table[slot].start
-        if data.table[slot].len == len && std.bytes.eq(data.names.view_of()[other..other + len], rows[start..start + len]) {
+        let diff = (data.table[slot].prefix ^ prefix) | (data.table[slot].tail ^ tail) | (data.table[slot].len ^ len)
+        if diff == 0 && (len < 16 || std.bytes.eq(data.names.view_of()[other..other + len], rows[start..start + len])) {
             return slot
         }
         slot = (slot + 1) & (SLOTS - 1)
     }
+    data.table[slot].prefix = prefix
+    data.table[slot].tail = tail
     data.table[slot].start = data.names.len()
     data.table[slot].len = len
-    data.names.push_bytes(rows[start..start + len + 1])
+    data.names.push_bytes(rows[start..start + len])
     slot
 }
 
 @inline
+priv fn delimiters(word: u64) -> u64 {
+    let diff = word ^ 0x3b3b3b3b3b3b3b3bu64
+    diff.wrapping_sub(0x0101010101010101) & ~diff & 0x8080808080808080u64
+}
+
+@inline
 @overflow(wrap)
-priv fn station_key(rows: [u8], start: u64) -> (u64, u64) {
+priv fn station_key(rows: [u8], start: u64) -> (u64, u64, u64) {
+    if start + 16 <= rows.len() {
+        let first = std.bytes.load_u64_le(rows, start)
+        let second = std.bytes.load_u64_le(rows, start + 8)
+        let a = delimiters(first)
+        let b = delimiters(second)
+        if (a | b) != 0 {
+            let hits = if a == 0 { b } else { a }
+            let word = if a == 0 { second } else { first }
+            let prefix = if a == 0 { first } else { 0 }
+            let offset = if a == 0 { 8u64 } else { 0u64 }
+            let bits = std.u64.trailing_zeros(hits) & 56
+            return (offset + bits / 8, prefix, word & ((1u64 << bits) - 1))
+        }
+    }
+    long_or_final_key(rows, start)
+}
+
+@overflow(wrap)
+priv fn long_or_final_key(rows: [u8], start: u64) -> (u64, u64, u64) {
     let at = start
     let hash: u64 = 0
     while at + 8 <= rows.len() {
         let word = std.bytes.load_u64_le(rows, at)
-        let diff = word ^ 0x3b3b3b3b3b3b3b3bu64
-        let hits = diff.wrapping_sub(0x0101010101010101) & ~diff & 0x8080808080808080u64
+        let hits = delimiters(word)
         if hits != 0 {
             let bits = std.u64.trailing_zeros(hits) & 56
             let last = word & ((1u64 << bits) - 1)
-            return (at - start + bits / 8, hash.wrapping_mul(31) ^ last)
+            return (at - start + bits / 8, hash, last)
         }
         hash = hash.wrapping_mul(31) ^ word
         at += 8
@@ -56,7 +86,27 @@ priv fn station_key(rows: [u8], start: u64) -> (u64, u64) {
         tail |= rows[at + offset].to_u64() << (offset * 8)
         offset += 1
     }
-    (at - start + offset, hash.wrapping_mul(31) ^ tail)
+    (at - start + offset, hash, tail)
+}
+
+@inline
+@overflow(wrap)
+priv fn temperature(rows: [u8], at: u64) -> (i64, u64) {
+    if rows.len() - at == 3 {
+        let value = 10 * (rows[at].to_i64() - 48) + rows[at + 2].to_i64() - 48
+        return (value, 3)
+    }
+    let word = std.bytes.load_u32_le(rows, at).to_u64()
+    let dot_bit = std.u64.trailing_zeros(~word & 0x10101000)
+    let dot = dot_bit / 8
+    let negative = (word & 255) == '-'
+    let unsigned = if negative { word & ~255u64 } else { word }
+    let aligned = unsigned << (28 - dot_bit)
+    let tens = (aligned >> 8) & 15
+    let ones = (aligned >> 16) & 15
+    let fraction = rows[at + dot + 1].to_u64() & 15
+    let value = (100 * tens + 10 * ones + fraction).to_i64()
+    (if negative { -value } else { value }, dot + 3)
 }
 
 @overflow(wrap)
@@ -64,18 +114,11 @@ priv fn scan(mut data: Block, rows: [u8], begin: u64, end: u64) {
     let i = begin
     while i < end {
         let start = i
-        let (len, hash) = station_key(rows, start)
+        let (len, prefix, tail) = station_key(rows, start)
         i += len + 1
-        let negative = rows[i] == '-'
-        if negative { i += 1 }
-        let first = rows[i].to_i64() - 48
-        let pair = rows[i + 1] != '.'
-        if pair { i += 1 }
-        let tens = if pair { first * 100 } else { 0 }
-        let magnitude = tens + (rows[i].to_i64() - 48) * 10 + rows[i + 2].to_i64() - 48
-        let value = if negative { -magnitude } else { magnitude }
-        i += 4
-        let slot = locate(mut data, rows, start, len, hash)
+        let (value, width) = temperature(rows, i)
+        i += width
+        let slot = locate(mut data, rows, start, len, prefix, tail)
         data.table[slot].count += 1
         data.table[slot].sum += value
         data.table[slot].low = std.num.min(data.table[slot].low, value)
@@ -129,8 +172,7 @@ priv fn merge(mut data: Block, part: Block) {
     let rows = part.names.view_of()
     for s in part.table {
         if s.count == 0 { continue }
-        let (_, hash) = station_key(rows, s.start)
-        let slot = locate(mut data, rows, s.start, s.len, hash)
+        let slot = locate(mut data, rows, s.start, s.len, s.prefix, s.tail)
         data.table[slot].sum += s.sum
         data.table[slot].count += s.count
         data.table[slot].low = std.num.min(data.table[slot].low, s.low)
