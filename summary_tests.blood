@@ -109,3 +109,23 @@ test "replaying partitions preserves exact statistics and counts every record" {
     assert count == 100
     assert result == summarize(rows)
 }
+
+test "the slower half finishes even when one side only has one long row" {
+    let name = std.text.repeat("à", 50)
+    let short = std.text.repeat("A;2.0\n", 12)
+    let first = "${name};-99.9\n${short}A;-4.5\n"
+    let last = "${short}A;-4.5\n${name};-99.9\n"
+    let expected = "{A=-4.5/1.5/2.0, ${name}=-99.9/-99.9/-99.9}"
+    assert summarize(first) == expected
+    assert summarize(last) == expected
+}
+
+test "packed temperatures ignore bytes from the next row" {
+    for n in 0..1999 {
+        let expected = n.to_i64() - 999
+        let text = "${decimal(expected)}\n"
+        let (actual, width) = temperature("${text}São Paulo;0.0\n", 0)
+        assert actual == expected
+        assert width == text.len()
+    }
+}
