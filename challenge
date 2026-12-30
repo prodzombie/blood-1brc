@@ -51,11 +51,12 @@ build_solver() {
     release) blood build --release ;;
     pgo)
       local profdata
-      if command -v xcrun >/dev/null; then
-        profdata=$(xcrun --find llvm-profdata)
-      else
-        profdata=$(command -v llvm-profdata) || { echo "Install llvm-profdata for PGO" >&2; exit 1; }
+      if [[ -z ${BLOOD_CC:-} ]] && command -v xcrun >/dev/null; then
+        BLOOD_CC=$(xcrun --find clang)
+        export BLOOD_CC
       fi
+      profdata=$("${BLOOD_CC:-clang}" --print-prog-name=llvm-profdata)
+      command -v "$profdata" >/dev/null || { echo "Install llvm-profdata for PGO" >&2; exit 1; }
       generate 1000000
       blood build --release --opt 3 --pgo generate -o data/train
       LLVM_PROFILE_FILE="$PWD/data/file.profraw" data/train data/1000000.txt "${@:2}" >data/train.out
