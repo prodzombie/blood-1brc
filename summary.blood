@@ -1,0 +1,5 @@
+namespace onebrc
+
+pub fn summarize(_rows: [u8]) -> str {
+    "{}"
+}

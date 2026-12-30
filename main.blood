@@ -1,0 +1,9 @@
+namespace onebrc
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno } {
+    let path = std.sys.Env.arg(0) ?? "example.txt"
+    let file = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer std.ReadMap.close(move file)?
+    let result = summarize(file.view_of())
+    std.sys.Stdio.write_out("$result\n")?
+}

@@ -1,0 +1,25 @@
+namespace onebrc
+
+test "01 one station with one measurement" {
+    assert summarize("Roma;18.7\n") == "{Roma=18.7/18.7/18.7}"
+}
+
+test "02 minimum mean and maximum across repeated rows" {
+    let rows = "Roma;2.0\nRoma;-5.0\nRoma;9.0\n"
+    assert summarize(rows) == "{Roma=-5.0/2.0/9.0}"
+}
+
+test "03 interleaved stations in alphabetical order" {
+    let rows = "Torino;3.5\nBari;10.5\nTorino;6.5\nBari;20.5\n"
+    assert summarize(rows) == "{Bari=10.5/15.5/20.5, Torino=3.5/5.0/6.5}"
+}
+
+test "04 round ties toward positive infinity and normalize negative zero" {
+    let rows = "A;1.2\nA;1.3\nB;-1.2\nB;-1.3\nC;-0.0\n"
+    assert summarize(rows) == "{A=1.2/1.3/1.3, B=-1.3/-1.2/-1.2, C=0.0/0.0/0.0}"
+}
+
+test "05 UTF-8 names and temperature extremes" {
+    let rows = "Zürich;-99.9\nSão Paulo;99.9\nZürich;99.9\n"
+    assert summarize(rows) == "{São Paulo=99.9/99.9/99.9, Zürich=-99.9/0.0/99.9}"
+}
