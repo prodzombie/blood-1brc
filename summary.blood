@@ -25,27 +25,48 @@ priv fn locate(rows: [u8], table: [Station], start: u64, len: u64, hash: u64) ->
     slot
 }
 
+@inline
+@overflow(wrap)
+priv fn station_key(rows: [u8], start: u64) -> (u64, u64) {
+    let at = start
+    let hash: u64 = 0
+    while at + 8 <= rows.len() {
+        let word = std.bytes.load_u64_le(rows, at)
+        let diff = word ^ 0x3b3b3b3b3b3b3b3bu64
+        let hits = diff.wrapping_sub(0x0101010101010101) & ~diff & 0x8080808080808080u64
+        if hits != 0 {
+            let bits = std.u64.trailing_zeros(hits) & 56
+            let last = word & ((1u64 << bits) - 1)
+            return (at - start + bits / 8, hash.wrapping_mul(31) ^ last)
+        }
+        hash = hash.wrapping_mul(31) ^ word
+        at += 8
+    }
+    let tail: u64 = 0
+    let offset: u64 = 0
+    while rows[at + offset] != ';' {
+        tail |= rows[at + offset].to_u64() << (offset * 8)
+        offset += 1
+    }
+    (at - start + offset, hash.wrapping_mul(31) ^ tail)
+}
+
+@overflow(wrap)
 priv fn scan(rows: [u8], begin: u64, end: u64) -> Vec<Station> {
     let table = Vec.filled(SLOTS, Station {})
     let i = begin
     while i < end {
         let start = i
-        let hash: u64 = 0
-        while rows[i] != ';' {
-            hash = hash.wrapping_mul(31).wrapping_add(rows[i].to_u64())
-            i += 1
-        }
-        let len = i - start
-        i += 1
+        let (len, hash) = station_key(rows, start)
+        i += len + 1
         let negative = rows[i] == '-'
         if negative { i += 1 }
-        let value = rows[i].to_i64() - 48
-        if rows[i + 1] != '.' {
-            i += 1
-            value = value * 10 + rows[i].to_i64() - 48
-        }
-        value = value * 10 + rows[i + 2].to_i64() - 48
-        if negative { value = -value }
+        let first = rows[i].to_i64() - 48
+        let pair = rows[i + 1] != '.'
+        if pair { i += 1 }
+        let tens = if pair { first * 100 } else { 0 }
+        let magnitude = tens + (rows[i].to_i64() - 48) * 10 + rows[i + 2].to_i64() - 48
+        let value = if negative { -magnitude } else { magnitude }
         i += 4
         let slot = locate(rows, table, start, len, hash)
         if table[slot].count == 0 {
@@ -102,10 +123,7 @@ priv fn boundary(rows: [u8], at: u64) -> u64 {
 }
 
 priv fn merge(rows: [u8], mut table: Vec<Station>, s: Station) {
-    let hash: u64 = 0
-    for b in rows[s.start..s.start + s.len] {
-        hash = hash.wrapping_mul(31).wrapping_add(b.to_u64())
-    }
+    let (_, hash) = station_key(rows, s.start)
     let slot = locate(rows, table, s.start, s.len, hash)
     if table[slot].count == 0 {
         table[slot] = s

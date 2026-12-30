@@ -40,3 +40,11 @@ test "parallel splits inside names, numbers and line endings keep every record o
     let actual = provide { std.tasks.PoolTasks } { parallel(input, 9) }
     assert actual == summarize(input)
 }
+
+test "terminator at each word offset and at the unpadded tail" {
+    for n in 1..=100 {
+        let name = std.text.repeat("x", n)
+        let rows = "$name;-99.9\n$name;0.1\n"
+        assert summarize(rows) == "{$name=-99.9/-49.9/0.1}"
+    }
+}
