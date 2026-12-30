@@ -235,6 +235,14 @@ priv fn merge(mut data: Block, part: Block) {
 
 priv const MAX_ROW: u64 = 100 + 1 + 5 + 1
 
+priv fn fill_window(fd: std.os.Fd, offset: u64, length: u64, mut buf: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    buf.clear()
+    while buf.len() < length {
+        let got = std.sys.Fs.read_at(fd, offset + buf.len(), length - buf.len(), mut buf)?
+        if got == 0 { fail std.sys.io(.UnexpectedEof, "") }
+    }
+}
+
 priv fn read_part(fd: std.os.Fd, size: u64, start: u64, end: u64, width: u64) -> Block needs { std.sys.Fs } fails { std.sys.IoError } {
     let data = Block {}
     let buf = std.bytes.Bytes.with_capacity(width + MAX_ROW + 1)
@@ -243,11 +251,7 @@ priv fn read_part(fd: std.os.Fd, size: u64, start: u64, end: u64, width: u64) ->
         let next = std.num.min(at + width, end)
         let skip = if at > 0 { 1u64 } else { 0u64 }
         let length = std.num.min(size, next + MAX_ROW) - at + skip
-        buf.clear()
-        while buf.len() < length {
-            let got = std.sys.Fs.read_at(fd, at - skip + buf.len(), length - buf.len(), mut buf)?
-            if got == 0 { fail std.sys.io(.UnexpectedEof, "") }
-        }
+        fill_window(fd, at - skip, length, mut buf)?
         let rows = buf.view_of()
         scan(mut data, rows, boundary(rows, skip), boundary(rows, next - at + skip))
         at = next
@@ -261,6 +265,10 @@ priv fn parallel(fd: std.os.Fd, size: u64, chunks: u64, width: u64) -> str needs
     let results = std.tasks.par_map_dynamic(parts, 1) { i =>
         try read_part(fd, size, size * i / chunks, size * (i + 1) / chunks, width)
     }
+    finish(move results)?
+}
+
+priv fn finish(move results: Vec<Result<Block, std.sys.IoError>>) -> str fails { std.sys.IoError } {
     let data = Block {}
     for result in move results {
         match move result {

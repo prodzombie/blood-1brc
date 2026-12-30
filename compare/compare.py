@@ -5,9 +5,9 @@ import time
 from pathlib import Path
 
 
-def run(program, path):
+def run(program, path, *options):
     start = time.perf_counter()
-    result = subprocess.run([*program, path], stdout=subprocess.PIPE, check=True)
+    result = subprocess.run([*program, path, *options], stdout=subprocess.PIPE, check=True)
     elapsed = time.perf_counter() - start
     if result.stdout != path.with_suffix(".out").read_bytes():
         raise SystemExit(f"{program} produced wrong output for {path}")
@@ -15,6 +15,18 @@ def run(program, path):
 
 
 rows, rounds = map(int, sys.argv[1:3])
+path = Path(f"data/{rows}.txt")
+if sys.argv[3:] == ["warm"]:
+    times = []
+    for i in range(rounds + 1):
+        seconds = run(["./onebrc"], path, "--warm")
+        label = f"Run {i}" if i else "Warm-up"
+        print(f"{label}  {seconds:.4f} s  verified", flush=True)
+        if i:
+            times.append(seconds)
+    print(f"Full file  best {min(times):.4f} s  median {statistics.median(times):.4f} s")
+    sys.exit(0)
+
 programs = {"Blood": ["./onebrc"]}
 if sys.argv[3:] == ["hoyt"]:
     programs["Go R9"] = ["data/hoyt-r9", "-revision=9"]
@@ -28,7 +40,6 @@ else:
             run(program, path)
         print(f"{name} passed all {len(samples)} samples", flush=True)
 
-path = Path(f"data/{rows}.txt")
 times = {name: [] for name in programs}
 names = list(programs)
 for i in range(rounds):

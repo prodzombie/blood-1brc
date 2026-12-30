@@ -58,7 +58,7 @@ build_solver() {
       fi
       generate 1000000
       blood build --release --opt 3 --pgo generate -o data/train
-      LLVM_PROFILE_FILE="$PWD/data/file.profraw" data/train data/1000000.txt >data/train.out
+      LLVM_PROFILE_FILE="$PWD/data/file.profraw" data/train data/1000000.txt "${@:2}" >data/train.out
       cmp data/train.out data/1000000.out
       LLVM_PROFILE_FILE="$PWD/data/memory.profraw" data/train data/1000000.txt --memory >data/train.out
       cmp data/train.out data/1000000.out
@@ -106,6 +106,13 @@ case ${1:-} in
     build_solver "${3:-release}"
     python3 compare/memory.py "$rounds"
     ;;
+  warm)
+    rounds=${2:-5}
+    [[ $rounds =~ ^[1-9][0-9]*$ ]] || exit 2
+    generate 1000000000
+    build_solver "${3:-pgo}" --warm
+    BLOOD_THREADS=${BLOOD_THREADS:-16} python3 compare/compare.py 1000000000 "$rounds" warm
+    ;;
   hoyt)
     rounds=${2:-4}
     [[ $rounds =~ ^[1-9][0-9]*$ ]] || exit 2
@@ -132,5 +139,5 @@ case ${1:-} in
     verify "data/$rows"
     hyperfine --shell=none --runs 5 "./onebrc data/$rows.txt"
     ;;
-  *) echo "usage: ./challenge {generate [rows]|test|bench [rows]|compare [rows] [rounds]|memory [rounds] [release|pgo]|hoyt [rounds] [release|pgo]}" >&2; exit 2 ;;
+  *) echo "usage: ./challenge {generate [rows]|test|bench [rows]|compare [rows] [rounds]|warm [rounds] [release|pgo]|memory [rounds] [release|pgo]|hoyt [rounds] [release|pgo]}" >&2; exit 2 ;;
 esac

@@ -2,7 +2,8 @@ namespace onebrc
 
 pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = std.sys.Env.arg(0) ?? "example.txt"
-    if (std.sys.Env.arg(1) ?? "") == "--memory" {
+    let mode = std.sys.Env.arg(1) ?? ""
+    if mode == "--memory" {
         provide { std.tasks.PoolTasks } { memory(path)? }
         return
     }
@@ -14,7 +15,13 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         summarize(rows)
     } else {
         let chunks = configure_reads(fd, size)
-        provide { std.tasks.PoolTasks } { parallel(fd, size, chunks, 1048576)? }
+        provide { std.tasks.PoolTasks } {
+            if mode == "--warm" {
+                warm_scan(fd, size, 16, 1048576 - PAGE)?
+            } else {
+                parallel(fd, size, chunks, 1048576)?
+            }
+        }
     }
     std.sys.Stdio.write_out("$result\n")?
 }

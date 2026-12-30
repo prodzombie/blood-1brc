@@ -1,0 +1,60 @@
+namespace onebrc
+
+priv const PAGE: u64 = 16384
+
+priv fn cut(size: u64, index: u64, chunks: u64) -> u64 {
+    if index == chunks { return size }
+    size * index / chunks / PAGE * PAGE
+}
+
+priv fn scan_window(mut block: Block, rows: [u8], start: u64, end: u64, first: bool) {
+    let lo = if first { 0u64 } else { boundary(rows, start + 1) }
+    scan(mut block, rows, lo, boundary(rows, end + 1))
+}
+
+priv fn read_windows(fd: std.os.Fd, size: u64, start: u64, end: u64, step: u64) -> Block needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data = Block {}
+    let buf = std.bytes.Bytes.with_capacity(step + PAGE)
+    let at = start
+    while at < end {
+        let next = std.num.min(at + step, end)
+        let length = std.num.min(size, next + PAGE) - at
+        fill_window(fd, at, length, mut buf)?
+        scan_window(mut data, buf.view_of(), 0, next - at, at == 0)
+        at = next
+    }
+    compact(move data)
+}
+
+priv fn warm_scan(fd: std.os.Fd, size: u64, groups: u64, step: u64) -> str needs { std.tasks.Tasks, std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.mmap_ro_fd(fd)?
+    defer std.ReadMap.close(move file) catch { std.os.Errno { code } => fail std.sys.io_of(code, "") }
+    let rows = file.view_of()
+    let chunks = groups * 8
+    let parts: Vec<u64> = []
+    for i in 0..chunks {
+        let lane = i * 5 % 8
+        parts.push(lane * groups + i / 8)
+    }
+    let results = std.tasks.par_map_dynamic(parts, 1) { i =>
+        let start = cut(size, i, chunks)
+        let end = cut(size, i + 1, chunks)
+        if i < groups * 3 {
+            let data = Block {}
+            if start < end { scan_window(mut data, rows, start, end, start == 0) }
+            Result.Ok { value: compact(move data) }
+        } else {
+            try read_windows(fd, size, start, end, step)
+        }
+    }
+    finish(move results)?
+}
+
+priv fn compact(move data: Block) -> Block {
+    let used: Vec<Station> = []
+    for s in data.table {
+        if s.count > 0 { used.push(s) }
+    }
+    data.table = move used
+    data
+}

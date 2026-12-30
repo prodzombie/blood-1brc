@@ -142,3 +142,30 @@ test "large file scans still work when the filesystem cannot bypass its cache" {
         assert parallel(fd, input.len(), chunks, 1048576)? == summarize(input)
     }
 }
+
+test "mapped and streamed partitions own each boundary row once" {
+    let name = std.text.repeat("ü", 50)
+    let line = "${name};-99.9\n"
+    let page = "${std.text.repeat(line, 153)}ABCD;0.1\nA;2.0\n"
+    assert page.len() == 16386
+    let input = "${std.text.repeat(page, 25)}A;9.9"
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let fd = std.sys.Fs.open("in", .ReadWriteCreate)?
+        defer std.sys.Fs.close(move fd)?
+        std.sys.Fs.write_all(fd, input)?
+        assert warm_scan(fd, input.len(), 1, 16384)? == summarize(input)
+    }
+}
+
+test "the preceding window owns a row starting exactly on a page boundary" {
+    let line = "${std.text.repeat("A", 100)};-99.9\n"
+    let page = "${std.text.repeat(line, 153)}AB;0.1\nA;2.0\n"
+    assert page.len() == PAGE
+    let input = "${std.text.repeat(page, 16)}A;9.9\n"
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let fd = std.sys.Fs.open("in", .ReadWriteCreate)?
+        defer std.sys.Fs.close(move fd)?
+        std.sys.Fs.write_all(fd, input)?
+        assert warm_scan(fd, input.len(), 1, PAGE)? == summarize(input)
+    }
+}
