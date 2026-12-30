@@ -2,6 +2,10 @@ namespace onebrc
 
 pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = std.sys.Env.arg(0) ?? "example.txt"
+    if (std.sys.Env.arg(1) ?? "") == "--memory" {
+        provide { std.tasks.PoolTasks } { memory(path)? }
+        return
+    }
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close(move fd)?
     let size = std.sys.Fs.size(fd)?

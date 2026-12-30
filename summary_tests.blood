@@ -102,3 +102,10 @@ test "parallel splits inside names, numbers and line endings keep every record o
         assert parallel(fd, input.len(), 9, 1048576)? == summarize(input)
     }
 }
+
+test "replaying partitions preserves exact statistics and counts every record" {
+    let rows = "A;2.0\nB;3.0\nA;4.0\nA;-2.0\nC;-9.9\n"
+    let (result, count) = provide { std.tasks.PoolTasks } { replay(rows, 7, 20) }
+    assert count == 100
+    assert result == summarize(rows)
+}

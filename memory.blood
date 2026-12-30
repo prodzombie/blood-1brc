@@ -1,0 +1,33 @@
+namespace onebrc
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn repeat_known(mut data: Block, rows: [u8], lo: u64, hi: u64, passes: u64) {
+    for _ in 1..passes { scan(mut data, rows, lo, hi) }
+}
+
+priv fn replay(rows: [u8], chunks: u64, passes: u64) -> (str, i64) needs { std.tasks.Tasks } {
+    let parts: Vec<u64> = []
+    for i in 0..chunks { parts.push(i) }
+    let results = std.tasks.par_map_dynamic(parts, 1) { i =>
+        let lo = boundary(rows, rows.len() * i / chunks)
+        let hi = boundary(rows, rows.len() * (i + 1) / chunks)
+        let data = Block {}
+        scan(mut data, rows, lo, hi)
+        repeat_known(mut data, rows, lo, hi, passes)
+        data
+    }
+    let data = Block {}
+    for part in results { merge(mut data, part) }
+    let count = 0i64
+    for s in data.table { count += s.count }
+    (report(data.names.view_of(), data.table), count)
+}
+
+priv fn memory(path: str) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let rows = std.sys.Fs.read(path)?
+    let start = std.perf.now_ns()
+    let (result, count) = replay(rows, 96, 20)
+    let elapsed = std.perf.now_ns() - start
+    std.sys.Stdio.write_err_bytes("$count $elapsed\n")?
+    std.sys.Stdio.write_out("$result\n")?
+}
