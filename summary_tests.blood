@@ -129,3 +129,16 @@ test "packed temperatures ignore bytes from the next row" {
         assert width == text.len()
     }
 }
+
+test "large file scans still work when the filesystem cannot bypass its cache" {
+    let input = "Roma;1.0\nBari;3.5\nRoma;2.0\n"
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let fd = std.sys.Fs.open("in", .ReadWriteCreate)?
+        defer std.sys.Fs.close(move fd)?
+        std.sys.Fs.write_all(fd, input)?
+        let chunks = configure_reads(fd, 2u64 * 1024 * 1024 * 1024)
+        assert chunks == 48
+        assert configure_reads(fd, 8000000) == 8
+        assert parallel(fd, input.len(), chunks, 1048576)? == summarize(input)
+    }
+}

@@ -13,8 +13,16 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         let rows = std.sys.Fs.read_exact_at(fd, 0, size)?
         summarize(rows)
     } else {
-        let chunks = std.num.min(48, size / 1000000)
+        let chunks = configure_reads(fd, size)
         provide { std.tasks.PoolTasks } { parallel(fd, size, chunks, 1048576)? }
     }
     std.sys.Stdio.write_out("$result\n")?
+}
+
+priv fn configure_reads(fd: std.os.Fd, size: u64) -> u64 needs { std.sys.Fs } {
+    if size >= 1024 * 1024 * 1024 && std.os.target() is .MacOs {
+        let streaming = try std.sys.set_file_nocache(fd.borrow(), true)
+        if streaming.is_ok() { return 96 }
+    }
+    std.num.min(48, size / 1000000)
 }
