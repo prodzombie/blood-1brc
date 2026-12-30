@@ -17,7 +17,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         let chunks = configure_reads(fd, size)
         provide { std.tasks.PoolTasks } {
             if mode == "--warm" {
-                warm_scan(fd, size, 16, 1048576 - PAGE)?
+                warm_scan(fd, size, 24, 1048576 - PAGE)?
             } else {
                 parallel(fd, size, chunks, 1048576)?
             }

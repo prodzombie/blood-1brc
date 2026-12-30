@@ -39,7 +39,7 @@ priv fn warm_scan(fd: std.os.Fd, size: u64, groups: u64, step: u64) -> str needs
     let results = std.tasks.par_map_dynamic(parts, 1) { i =>
         let start = cut(size, i, chunks)
         let end = cut(size, i + 1, chunks)
-        if i < groups * 3 {
+        if i < groups * 5 {
             let data = Block {}
             if start < end { scan_window(mut data, rows, start, end, start == 0) }
             Result.Ok { value: compact(move data) }

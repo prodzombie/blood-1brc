@@ -112,7 +112,7 @@ case ${1:-} in
     [[ $rounds =~ ^[1-9][0-9]*$ ]] || exit 2
     generate 1000000000
     build_solver "${3:-pgo}" --warm
-    BLOOD_THREADS=${BLOOD_THREADS:-16} python3 compare/compare.py 1000000000 "$rounds" warm
+    BLOOD_THREADS=${BLOOD_THREADS:-20} python3 compare/compare.py 1000000000 "$rounds" warm
     ;;
   hoyt)
     rounds=${2:-4}
