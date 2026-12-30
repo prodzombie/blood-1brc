@@ -23,3 +23,13 @@ test "05 UTF-8 names and temperature extremes" {
     let rows = "Zürich;-99.9\nSão Paulo;99.9\nZürich;99.9\n"
     assert summarize(rows) == "{São Paulo=99.9/99.9/99.9, Zürich=-99.9/0.0/99.9}"
 }
+
+test "long names with matching prefixes and a short final row" {
+    let a = std.text.repeat("A", 99)
+    let rows = "${a}x;0.1\n${a}y;-0.2\n${a}x;-0.3\nA;0.0\n"
+    assert summarize(rows) == "{A=0.0/0.0/0.0, ${a}x=-0.3/-0.1/0.1, ${a}y=-0.2/-0.2/-0.2}"
+}
+
+test "negative means round correctly on either side of the midpoint" {
+    assert summarize("A;-0.1\nA;-0.1\nA;0.0\nB;-0.1\nB;0.0\nB;0.0\n") == "{A=-0.1/-0.1/0.0, B=-0.1/0.0/0.0}"
+}
