@@ -1,15 +1,16 @@
 namespace onebrc
 
-pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno } {
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = std.sys.Env.arg(0) ?? "example.txt"
-    let file = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
-    defer std.ReadMap.close(move file)?
-    let rows = file.view_of()
-    let result = if rows.len() < 8000000 {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close(move fd)?
+    let size = std.sys.Fs.size(fd)?
+    let result = if size < 8000000 {
+        let rows = std.sys.Fs.read_exact_at(fd, 0, size)?
         summarize(rows)
     } else {
-        let chunks = std.num.min(128, rows.len() / 1000000)
-        provide { std.tasks.PoolTasks } { parallel(rows, chunks) }
+        let chunks = std.num.min(48, size / 1000000)
+        provide { std.tasks.PoolTasks } { parallel(fd, size, chunks, 1048576)? }
     }
     std.sys.Stdio.write_out("$result\n")?
 }

@@ -34,17 +34,33 @@ test "negative means round correctly on either side of the midpoint" {
     assert summarize("A;-0.1\nA;-0.1\nA;0.0\nB;-0.1\nB;0.0\nB;0.0\n") == "{A=-0.1/-0.1/0.0, B=-0.1/0.0/0.0}"
 }
 
-test "parallel splits inside names, numbers and line endings keep every record once" {
-    let rows = std.text.repeat("A;2.0\nB;-3.1\nReykjavík;0.1\nA;1.0\n", 17)
-    let input = "${rows}Reykjavík;9.1\nB;9.5\n"
-    let actual = provide { std.tasks.PoolTasks } { parallel(input, 9) }
-    assert actual == summarize(input)
-}
-
 test "terminator at each word offset and at the unpadded tail" {
     for n in 1..=100 {
         let name = std.text.repeat("x", n)
         let rows = "$name;-99.9\n$name;0.1\n"
         assert summarize(rows) == "{$name=-99.9/-49.9/0.1}"
+    }
+}
+
+test "multiple reads per task split UTF-8 names, numbers and line endings" {
+    let name = std.text.repeat("ü", 50)
+    let rows = std.text.repeat("A;0.1\n${name};-99.9\nA;0.3\nReykjavík;0.1\n", 7)
+    let input = "${rows}Reykjavík;9.1\nA;9.5\n"
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let fd = std.sys.Fs.open("in", .ReadWriteCreate)?
+        defer std.sys.Fs.close(move fd)?
+        std.sys.Fs.write_all(fd, input)?
+        assert parallel(fd, input.len(), 9, 17)? == summarize(input)
+    }
+}
+
+test "parallel splits inside names, numbers and line endings keep every record once" {
+    let rows = std.text.repeat("A;2.0\nB;-3.1\nReykjavík;0.1\nA;1.0\n", 17)
+    let input = "${rows}Reykjavík;9.1\nB;9.5\n"
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let fd = std.sys.Fs.open("in", .ReadWriteCreate)?
+        defer std.sys.Fs.close(move fd)?
+        std.sys.Fs.write_all(fd, input)?
+        assert parallel(fd, input.len(), 9, 1048576)? == summarize(input)
     }
 }
