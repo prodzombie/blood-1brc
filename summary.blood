@@ -94,3 +94,45 @@ pub fn summarize(rows: [u8]) -> str {
     let table = scan(rows, 0, rows.len())
     report(rows, table)
 }
+
+priv fn boundary(rows: [u8], at: u64) -> u64 {
+    if at == 0 || at >= rows.len() { return std.num.min(at, rows.len()) }
+    let lf = std.bytes.find_byte(rows, at - 1, rows.len(), '\n')
+    std.num.min(lf + 1, rows.len())
+}
+
+priv fn merge(rows: [u8], mut table: Vec<Station>, s: Station) {
+    let hash: u64 = 0
+    for b in rows[s.start..s.start + s.len] {
+        hash = hash.wrapping_mul(31).wrapping_add(b.to_u64())
+    }
+    let slot = locate(rows, table, s.start, s.len, hash)
+    if table[slot].count == 0 {
+        table[slot] = s
+    } else {
+        table[slot].sum += s.sum
+        table[slot].count += s.count
+        table[slot].low = std.num.min(table[slot].low, s.low)
+        table[slot].high = std.num.max(table[slot].high, s.high)
+    }
+}
+
+priv fn parallel(rows: [u8], chunks: u64) -> str needs { std.tasks.Tasks } {
+    let parts: Vec<u64> = []
+    for i in 0..chunks { parts.push(i) }
+    let results = std.tasks.par_map_dynamic(parts, 1) { i =>
+        let lo = boundary(rows, rows.len() * i / chunks)
+        let hi = boundary(rows, rows.len() * (i + 1) / chunks)
+        let table = scan(rows, lo, hi)
+        let partial: Vec<Station> = []
+        for s in table {
+            if s.count != 0 { partial.push(s) }
+        }
+        partial
+    }
+    let table = Vec.filled(SLOTS, Station {})
+    for part in results {
+        for s in part { merge(rows, mut table, s) }
+    }
+    report(rows, table)
+}

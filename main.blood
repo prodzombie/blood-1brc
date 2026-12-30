@@ -4,6 +4,12 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     let path = std.sys.Env.arg(0) ?? "example.txt"
     let file = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
     defer std.ReadMap.close(move file)?
-    let result = summarize(file.view_of())
+    let rows = file.view_of()
+    let result = if rows.len() < 8000000 {
+        summarize(rows)
+    } else {
+        let chunks = std.num.min(128, rows.len() / 1000000)
+        provide { std.tasks.PoolTasks } { parallel(rows, chunks) }
+    }
     std.sys.Stdio.write_out("$result\n")?
 }

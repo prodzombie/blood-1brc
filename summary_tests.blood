@@ -33,3 +33,10 @@ test "long names with matching prefixes and a short final row" {
 test "negative means round correctly on either side of the midpoint" {
     assert summarize("A;-0.1\nA;-0.1\nA;0.0\nB;-0.1\nB;0.0\nB;0.0\n") == "{A=-0.1/-0.1/0.0, B=-0.1/0.0/0.0}"
 }
+
+test "parallel splits inside names, numbers and line endings keep every record once" {
+    let rows = std.text.repeat("A;2.0\nB;-3.1\nReykjavík;0.1\nA;1.0\n", 17)
+    let input = "${rows}Reykjavík;9.1\nB;9.5\n"
+    let actual = provide { std.tasks.PoolTasks } { parallel(input, 9) }
+    assert actual == summarize(input)
+}
